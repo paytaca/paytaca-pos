@@ -52,15 +52,21 @@
         </div>
       </div>
 
-      <div class="q-mt-md row items-center">
-        <q-option-group
+      <div class="q-mt-md row items-center q-gutter-sm">
+        <q-btn-toggle
+          v-model="salesGraphParams.interval"
           :disable="salesGraph.loading"
-          inline
           :options="[
             { label: $t('Monthly'), value: 'month'},
             { label: $t('Daily'), value: 'day'},
           ]"
-          v-model="salesGraphParams.interval"
+          :color="$q.dark.isActive ? 'grey-8' : 'grey-3'"
+          :text-color="$q.dark.isActive ? 'white' : 'dark'"
+          unelevated
+          no-caps
+          padding="xs sm"
+          toggle-color="brandblue"
+          toggle-text-color="white"
         />
         <q-space/>
         <q-btn-dropdown
@@ -74,28 +80,50 @@
           <q-list>
             <q-item
               v-for="(rangeOpt, index) in predefinedRangeOpts" :key="index"
-              :active="rangeOpt?.label == salesGraphParams.range?.label"
+              :active="!isCustomRangeSelected && rangeOpt?.label == salesGraphParams.range?.label"
               :loading="salesGraph.loading"
               clickable
               v-ripple
               v-close-popup
-              @click="() => salesGraphParams.range = rangeOpt"
+              @click="selectRangeOpt(rangeOpt)"
             >
               <q-item-section>
                 <q-item-label>{{ rangeOpt.label }}</q-item-label>
               </q-item-section>
             </q-item>
+            <q-item
+              :active="isCustomRangeSelected"
+              clickable
+              v-ripple
+              v-close-popup
+              @click="openCustomRangeDialog()"
+            >
+              <q-item-section>
+                <q-item-label>{{ $t('CustomRange', 'Custom range') }}</q-item-label>
+              </q-item-section>
+            </q-item>
           </q-list>
         </q-btn-dropdown>
       </div>
-      <div class="row items-center q-mt-xs">
-        <div class="text-caption text-grey q-mr-sm">{{ $t('Show', 'Show') }}:</div>
-        <q-option-group
-          :disable="salesGraph.loading"
-          inline
-          :options="salesGraphMetricOptions"
-          v-model="salesGraphMetric"
-        />
+      <div class="row items-center no-wrap q-mt-md">
+        <div class="row no-wrap items-center col q-gutter-x-sm" style="overflow-x:auto;overflow-y:hidden;">
+          <q-btn
+            v-for="option in salesGraphMetricOptions"
+            :key="option.value"
+            :label="option.label"
+            :disable="salesGraph.loading"
+            :outline="salesGraphMetric !== option.value"
+            :unelevated="salesGraphMetric === option.value"
+            :color="salesGraphMetric === option.value ? 'brandblue' : undefined"
+            :text-color="salesGraphMetric === option.value ? 'white' : undefined"
+            rounded
+            no-caps
+            padding="xs sm"
+            class="text-no-wrap"
+            style="flex:0 0 auto;"
+            @click="salesGraphMetric = option.value"
+          />
+        </div>
       </div>
       <div class="column items-center" style="overflow-x:auto;overflow-y:clip;">
         <VueApexCharts
@@ -147,6 +175,30 @@
           </q-td>
         </template>
       </q-table>
+      <q-dialog v-model="showCustomRangeDialog">
+        <q-card style="width:100%;max-width:360px;">
+          <q-card-section class="row items-center">
+            <div class="text-h6">{{ $t('CustomRange', 'Custom range') }}</div>
+            <q-space/>
+            <q-btn flat round icon="close" padding="sm" v-close-popup/>
+          </q-card-section>
+          <q-separator/>
+          <q-card-section class="q-pa-md">
+            <DateRangeWheelPicker v-model="customRangeDraft"/>
+          </q-card-section>
+          <q-separator/>
+          <q-card-actions align="right">
+            <q-btn flat no-caps :label="$t('Cancel')" v-close-popup/>
+            <q-btn
+              no-caps
+              color="brandblue"
+              :label="$t('Apply', 'Apply')"
+              :disable="!isCustomRangeComplete"
+              @click="applyCustomRange"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
       <VariantSearchDialog
         v-model="showVariantSearchDialog"
         hide-scanner
@@ -162,6 +214,7 @@ import { formatCurrencyAmount } from 'src/utils/denomination-utils';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n'
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import DateRangeWheelPicker from 'src/components/DateRangeWheelPicker.vue'
 import MarketplaceHeader from 'src/components/marketplace/MarketplaceHeader.vue'
 import ProductSearchDialog from 'src/components/marketplace/ProductSearchDialog.vue'
 import SalesReportSummaryCard from 'src/components/marketplace/sales/SalesReportSummaryCard.vue'
@@ -172,6 +225,7 @@ export default defineComponent({
   name: 'SalesReportPage',
   components: {
     VueApexCharts,
+    DateRangeWheelPicker,
     MarketplaceHeader,
     SalesReportSummaryCard,
     VariantSearchDialog,
@@ -325,6 +379,63 @@ export default defineComponent({
       interval: 'day',
       currency: null,
     })
+
+    const showCustomRangeDialog = ref(false)
+    const isCustomRangeSelected = ref(false)
+    const customRangeDraft = ref({ from: '', to: '' })
+    const isCustomRangeComplete = computed(() => {
+      return Boolean(customRangeDraft.value?.from && customRangeDraft.value?.to)
+    })
+
+    function toDateInput(date) {
+      const year = date.getFullYear()
+      const month = String(date.getMonth() + 1).padStart(2, '0')
+      const day = String(date.getDate()).padStart(2, '0')
+      return `${year}-${month}-${day}`
+    }
+
+    /**
+     * @param {{ from:Date, to:Date, label:String? }} rangeOpt
+     */
+    function selectRangeOpt(rangeOpt) {
+      isCustomRangeSelected.value = false
+      salesGraphParams.value.range = rangeOpt
+    }
+
+    function formatCustomRangeLabel(from, to) {
+      const fromText = formatDate(from) || toDateInput(from)
+      const toText = formatDate(to) || toDateInput(to)
+      if (toDateInput(from) === toDateInput(to)) return fromText
+      return `${fromText} – ${toText}`
+    }
+
+    function openCustomRangeDialog() {
+      const range = salesGraphParams.value?.range
+      const from = !isNaN(range?.from * 1) ? range.from : new Date()
+      const to = !isNaN(range?.to * 1) ? range.to : new Date()
+      customRangeDraft.value = {
+        from: toDateInput(from),
+        to: toDateInput(to),
+      }
+      showCustomRangeDialog.value = true
+    }
+
+    function applyCustomRange() {
+      const { from, to } = customRangeDraft.value || {}
+      if (!from || !to) return
+
+      const fromDate = new Date(`${from}T00:00:00`)
+      const toDate = new Date(`${to}T23:59:59.999`)
+      if (isNaN(fromDate * 1) || isNaN(toDate * 1)) return
+
+      isCustomRangeSelected.value = true
+      salesGraphParams.value.range = {
+        from: fromDate,
+        to: toDate,
+        label: formatCustomRangeLabel(fromDate, toDate),
+      }
+      showCustomRangeDialog.value = false
+    }
 
     const salesGraph = ref({
       loading: false,
@@ -571,6 +682,7 @@ export default defineComponent({
       selectVariant,
 
       predefinedRangeOpts,
+      selectRangeOpt,
       salesGraphParams,
       salesGraph,
       salesGraphChart,
@@ -578,6 +690,12 @@ export default defineComponent({
       salesGraphMetricOptions,
       salesReportRows,
       salesReportTableColumns,
+      showCustomRangeDialog,
+      isCustomRangeSelected,
+      customRangeDraft,
+      isCustomRangeComplete,
+      openCustomRangeDialog,
+      applyCustomRange,
       refreshPage,
 
       // utils funcs
