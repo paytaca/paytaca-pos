@@ -31,5 +31,8 @@ backend.interceptors.request.use(async (config) => {
     // A missing session is handled by the endpoint-specific authentication
     // flow. Never include storage errors or credentials in request logs.
   }
+  if (config.requireAuthentication && !config.headers.Authorization) {
+    throw new Error('NFC authentication session is missing. Scan again to sign in.');
+  }
   return config
 })

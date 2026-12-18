@@ -302,6 +302,17 @@
                     v-if="walletStore.nfcPaymentsEnabled"
                     clickable
                     v-close-popup
+                    @click="onNfcEnableMenuClick"
+                  >
+                    <q-item-section avatar>
+                      <q-icon name="settings_backup_restore" color="primary" />
+                    </q-item-section>
+                    <q-item-section>{{ $t('SetUpNfcAgain') }}</q-item-section>
+                  </q-item>
+                  <q-item
+                    v-if="walletStore.nfcPaymentsEnabled"
+                    clickable
+                    v-close-popup
                     @click="onDisableNfcPaymentsClick"
                   >
                     <q-item-section avatar>
@@ -327,19 +338,15 @@
         </q-list>
       </q-card>
 
-      <div
-        v-if="walletStore.isLinked && walletStore.isDeviceValid"
-        class="section-title text-overline text-uppercase q-mb-sm q-pl-sm"
-      >
+      <div class="section-title text-overline text-uppercase q-mb-sm q-pl-sm">
         {{ $t("Tools") }}
       </div>
       <q-card
-        v-if="walletStore.isLinked && walletStore.isDeviceValid"
         class="settings-card q-mb-lg"
         :class="{ 'bg-dark': $q.dark.isActive }"
       >
         <q-list class="rounded-borders">
-          <q-item clickable v-ripple class="q-py-md" @click="goToStaticQr">
+          <q-item v-if="walletStore.isLinked && walletStore.isDeviceValid" clickable v-ripple class="q-py-md" @click="goToStaticQr">
             <q-item-section avatar>
               <q-avatar color="primary" text-color="white" size="40px">
                 <q-icon name="qr_code_2" />
@@ -352,6 +359,19 @@
             <q-item-section side>
               <q-icon name="chevron_right" color="grey" />
             </q-item-section>
+          </q-item>
+          <q-separator v-if="walletStore.isLinked && walletStore.isDeviceValid" :dark="$q.dark.isActive" inset />
+          <q-item clickable v-ripple class="q-py-md" :to="{ name: 'check-card' }">
+            <q-item-section avatar>
+              <q-avatar color="primary" text-color="white" size="40px">
+                <q-icon name="fact_check" />
+              </q-avatar>
+            </q-item-section>
+            <q-item-section>
+              <q-item-label class="text-weight-medium">{{ $t('CheckCard') }}</q-item-label>
+              <q-item-label caption>{{ $t('CheckCardDescription') }}</q-item-label>
+            </q-item-section>
+            <q-item-section side><q-icon name="chevron_right" color="grey" /></q-item-section>
           </q-item>
         </q-list>
       </q-card>

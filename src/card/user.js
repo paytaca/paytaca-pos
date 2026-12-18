@@ -115,6 +115,7 @@ export class MerchantUser {
     async login() {
         try {
             const keypair = this.signer.keypair();
+            useWalletStore().setAuthPublicKey(keypair.publicKey);
         
             // obtain challenge from backend
             const challenge = await this.getChallenge(keypair.publicKey);
@@ -125,9 +126,12 @@ export class MerchantUser {
             // send to backend to verify and create card session
             const loginResp = await this.verifyChallenge(keypair.publicKey, signature);
             
-            // Save token if provided
-            if (loginResp?.token) {
-                await saveAuthToken(loginResp);
+            if (typeof loginResp?.token !== 'string' || !loginResp.token.trim()) {
+                throw new Error('Card server did not return an authentication token');
+            }
+            await saveAuthToken(loginResp);
+            if (await getAuthToken() !== loginResp.token) {
+                throw new Error('NFC authentication session could not be saved on this phone');
             }
 
         } catch (error) {
@@ -191,7 +195,7 @@ export function reauthenticateCardMerchant() {
  * Loads MerchantUser for active wallet and ensures authenticated session.
  * @returns {Promise<MerchantUser>}
  */
-export async function loadCardMerchantUser() {
+export async function loadCardMerchantUser({ verifyCredentials = false } = {}) {
     try {
         const privateKeyWif = await getPrivateKeyWif();
         if (!privateKeyWif) {
@@ -200,17 +204,25 @@ export async function loadCardMerchantUser() {
 
         const signer = loadSignerFromWIF(privateKeyWif);
         const publicKey = signer.keypair().publicKey;
-        const user = await fetchCardMerchantUser(publicKey);
+        useWalletStore().setAuthPublicKey(publicKey);
+        let user = await fetchCardMerchantUser(publicKey);
+        const localToken = await getAuthToken();
         
-        if (!user || !user.is_authenticated) {
+        // The public merchant lookup reports whether a server-side session
+        // exists, not whether this installation possesses its token.
+        if (!localToken || !user.is_authenticated) {
             await user.login();
             await refreshCardSocketAuthentication();
+            user = await fetchCardMerchantUser(publicKey);
         }
+        if (verifyCredentials) await verifyCardMerchantCredentials();
         
         return user;
     } catch (error) {
         if (isCardAuthenticationError(error)) {
-            return reauthenticateCardMerchant();
+            const user = await reauthenticateCardMerchant();
+            if (verifyCredentials) await verifyCardMerchantCredentials();
+            return user;
         }
         if (error.response && error.response.status === 404) {
             await clearAuthToken().catch(() => {
@@ -219,6 +231,13 @@ export async function loadCardMerchantUser() {
             });
         }
         throw error;
+    }
+}
+
+async function verifyCardMerchantCredentials() {
+    const response = await backend.get('/auth/merchant/verify-credentials/');
+    if (response.data?.valid !== true) {
+        throw new Error('NFC authentication session could not be verified');
     }
 }
 
